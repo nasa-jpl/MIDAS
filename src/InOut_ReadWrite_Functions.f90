@@ -37,7 +37,11 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
     character(10) :: NiwsType
     character(11) :: freq_unit_tmp
     character(10) :: lamb_unit_tmp
-    
+    ! free-format reading of frequency/wavelength lists
+    character(len=8192) :: line
+    Real(kind=8), Dimension(:), allocatable :: vals
+    Integer :: ios
+
     INTERFACE 
         SUBROUTINE get_trans_Receiv(Ninc_in,Nscat_in,Transmitters_Comp,Receivers);
             USE Initialization
@@ -65,7 +69,12 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
     read(11,*), wave_descr !! wave description : wavelength or frequency     
      
     if (wave_descr == 'NFreq') Then 
-        read(11,'(i3)'), Nfreq
+        read(11,*,iostat=ios) Nfreq
+        if ((ios /= 0) .or. (Nfreq < 1)) then
+            if (rank == 0) Write(*,'(a)') 'Error : Unable to read the number of frequencies !'
+            error = 1
+            go to 40
+        endif
         read(11,'(a6)'), tdata
         read(11,'(a)'), freq_unit_tmp
         if (Len(trim(freq_unit_tmp)) .eq. 11) then
@@ -97,7 +106,13 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
         
         Nwave = Nfreq; Allocate(Wavesle(Nwave));            
         if (tdata == 'minmax') then
-            read(11,'(f7.3,a,f7.3)'), freq_min ,ch_tmp, freq_max
+            call read_list_line(11, line, ios)
+            if (ios == 0) read(line,*,iostat=ios) freq_min, freq_max
+            if (ios /= 0) then
+                if (rank == 0) Write(*,'(a)') 'Error : expected fmin fmax on line: '//trim(line)
+                error = 1
+                go to 40
+            endif
             !wave_min = C0/(freq_max*1E6); wave_max = C0/(freq_min*1E6);
             !wave_min = C0/(freq_max*1E6); wave_max = C0/(freq_min*1E6);  
             If (Nfreq .gt. 1) then           
@@ -106,24 +121,29 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
               step_freq = 0;
             EndIf                 
             Do ii =1,Nfreq
-                Wavesle(ii) = C0/((10.**freq_mag)*(freq_min + (ii-1)*step_freq))   
+                Wavesle(ii) = C0/((10.d0**freq_mag)*(freq_min + (ii-1)*step_freq))*(10.d0**lamb_mag)
             EndDo
         else
-            If (Nfreq == 1) Then 
-                read(11,'(f7.3,a)'), v_freq 
-                Wavesle(1) = C0/(v_freq*(10.**freq_mag))*(10.**lamb_mag);    ! Wavesle is expressed inside the code in m if MHz, mm if GHz, um if THz    
-            Else                
-                Do ii=1, Nfreq-1
-                  read(11,'(f7.3,a)',advance='no'), v_freq ,ch_tmp
-                  Wavesle(ii) = C0/(v_freq*(10.**freq_mag))*(10.**lamb_mag);    
-                EndDo
-                read(11,'(f7.3)',advance='no'), v_freq 
-                Wavesle(ii) = C0/(v_freq*(10.**freq_mag))*(10.**lamb_mag);      
-                read(11,*)
-            EndIf            
-        endif       
+            ! Nfreq values on one line, any width, separated by blanks , ; or tabs
+            Allocate(vals(Nfreq))
+            call read_list_line(11, line, ios)
+            if (ios == 0) read(line,*,iostat=ios) vals
+            if (ios /= 0) then
+                if (rank == 0) Write(*,'(a,i0,a)') 'Error : expected ', Nfreq, ' frequency values on line: '//trim(line)
+                error = 1
+                go to 40
+            endif
+            ! Wavesle is expressed inside the code in m if MHz, mm if GHz, um if THz
+            Wavesle(1:Nfreq) = C0/(vals*(10.d0**freq_mag))*(10.d0**lamb_mag)
+            Deallocate(vals)
+        endif
     Else
-        read(11,'(i3)'), Nwave
+        read(11,*,iostat=ios) Nwave
+        if ((ios /= 0) .or. (Nwave < 1)) then
+            if (rank == 0) Write(*,'(a)') 'Error : Unable to read the number of wavelengths !'
+            error = 1
+            go to 40
+        endif
         read(11,'(a6)'), tdata      
         read(11,'(a)'), lamb_unit_tmp
         if (Len(trim(lamb_unit_tmp)) .eq. 9) then
@@ -168,16 +188,19 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
                 Wavesle(ii) = wave_max - (ii-1)*step_wave
             EndDo   
         else
-            if (Nwave == 1) Then 
-                read(11,'(f7.3)'), Wavesle(1);
-            else
-                Do ii=1, Nwave-1
-                  read(11,'(f7.3,a)',advance='no'), Wavesle(Nwave-ii+1) ,ch_tmp
-                EndDo 
-                read(11,'(f7.3)',advance='no'), Wavesle(Nwave-ii+1)
-                read(11,*)
-            EndIf                        
-        endif       
+            ! Nwave values on one line, any width, separated by blanks , ; or tabs
+            Allocate(vals(Nwave))
+            call read_list_line(11, line, ios)
+            if (ios == 0) read(line,*,iostat=ios) vals
+            if (ios /= 0) then
+                if (rank == 0) Write(*,'(a,i0,a)') 'Error : expected ', Nwave, ' wavelength values on line: '//trim(line)
+                error = 1
+                go to 40
+            endif
+            ! stored in reverse order (first value of the line -> Wavesle(Nwave)), as before
+            Wavesle(Nwave:1:-1) = vals
+            Deallocate(vals)
+        endif
     EndIf
     
     read(11,*)    
@@ -229,7 +252,7 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
         Enddo
     elseif (trim(dielcomp_option) == 'fromonlymfile') then 
         Ndiel = 1;
-        Allocate(m_file_name(Ndiel),diel_comp_perc(Ndiel)); ! Ndiel is simply equal to 1 here. one m per frequency !
+        Allocate(m_file_name(Ndiel),diel_comp_perc(Ndiel)); ! Ndiel is simply equal to 1 here per frequency !
         DO ii=1,Ndiel
             read(11,*), m_file_name_0
             m_file_name(ii) = trim(m_file_name_0);           
@@ -239,8 +262,8 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
         Allocate(m_file_name(Ndiel),diel_comp_perc(Ndiel)); ! because of the totally random process Ndiel is in theory =Nbc and diel_comp_perc is not releavant here  
         Do ii=1,2                                           
             read(11,*), m_file_name_0
-            m_file_name(1) = trim(m_file_name_0);
-        Enddo        
+            m_file_name(ii) = trim(m_file_name_0);
+        Enddo
     elseif (trim(dielcomp_option) == 'random2') then
         Allocate(m_file_name(Ndiel),diel_comp_perc(Ndiel));
         DO ii=1,Ndiel
@@ -433,7 +456,32 @@ SUBROUTINE Get_InputData(SimScatterer,Wavesle,methods_names,m_file_name,Transmit
     
     !! close the dat file
 40  Close(11)
-    
+
+CONTAINS
+
+    !! Read one full line of unit iu into str and turn the separators ',' ';' tab,
+    !! and a '-' placed right after a digit or '.' (e.g. 300.000-980.000), into blanks,
+    !! so that the line can then be parsed with a list-directed read(str,*)
+    SUBROUTINE read_list_line(iu, str, ios)
+        Integer, INTENT(IN) :: iu
+        character(len=*), INTENT(OUT) :: str
+        Integer, INTENT(OUT) :: ios
+        Integer :: k
+        read(iu,'(a)',iostat=ios) str
+        if (ios /= 0) return
+        if (len_trim(str) == len(str)) then   ! line possibly longer than the buffer
+            ios = 1
+            return
+        endif
+        do k = 1, len_trim(str)
+            if (index(','//';'//achar(9), str(k:k)) > 0) then
+                str(k:k) = ' '
+            elseif ((str(k:k) == '-') .and. (k > 1)) then
+                if (index('0123456789.', str(k-1:k-1)) > 0) str(k:k) = ' '
+            endif
+        enddo
+    END SUBROUTINE read_list_line
+
 END SUBROUTINE Get_InputData
 
 SUBROUTINE Read_ShapeFile(info_p,pr_NBcels,pr_lattice)
@@ -489,7 +537,7 @@ SUBROUTINE Read_ShapeFile(info_p,pr_NBcels,pr_lattice)
                 pr_lattice(ii,4)
         EndDo
     endif
-
+    Close(11)
 END SUBROUTINE Read_ShapeFile
 
 SUBROUTINE Read_CellsFile(N,Cells_xyz_Sc,Cells_m_ind)
@@ -528,7 +576,7 @@ SUBROUTINE Read_CellsFile(N,Cells_xyz_Sc,Cells_m_ind)
         read(1,'(f12.6,a,f12.6,a,f12.6,a,f12.6,a,i8,a,i6)') Cells_xyz_Sc(ii,1),cc,Cells_xyz_Sc(ii,2),cc,Cells_xyz_Sc(ii,3),cc,&
             Cells_xyz_Sc(ii,4),cc,Cells_m_ind(ii),cc,num_B  
     EndDo   
-
+    CLOSE (1)
 END SUBROUTINE Read_CellsFile
 
 
@@ -563,57 +611,53 @@ SUBROUTINE Write_geometry_files(SimScatterer,Cells,CBFM_Blocks,CBFM_Blocks_Ext,o
     ap = SimScatterer%dm/2.;
     
     ! Cells.dat file 
-    if (rank == 0) then 
-        ! Once Cells is reorganized, we can save it 
-        ! The file Cellules.dat is used later to plot the 3D simulation scene 
-        if (trim(option) .eq. 'NEW') then 
-            If (EqSph ==0) then 
-                file_name = trim(SimOutfld_name)//Env_sep//'Cells.dat';
+    ! Once Cells is reorganized, we can save it 
+    ! The file Cellules.dat is used later to plot the 3D simulation scene 
+    if (trim(option) .eq. 'NEW') then 
+        If (EqSph ==0) then 
+            file_name = trim(SimOutfld_name)//Env_sep//'Cells.dat';
+        Else
+            file_name = trim(SimOutfld_name)//Env_sep//'CellsES.dat';
+        EndIf
+    elseif (trim(option) .eq. 'UPD') then 
+        if (Nfreq .eq. 1) then 
+            file_name = trim(SimOutfld_name)//Env_sep//'Cells_adm.dat';
+        else
+            if (num_freq < 10) Then
+                Allocate(character(1)::num_freq_str)
+                Write(num_freq_str,'(i1)') num_freq
+            ElseIf (num_freq < 100) Then
+                Allocate(character(2)::num_freq_str)
+                Write(num_freq_str,'(i2)') num_freq
             Else
-                file_name = trim(SimOutfld_name)//Env_sep//'CellsES.dat';
-            EndIf
-        elseif (trim(option) .eq. 'UPD') then 
-            if (Nfreq .eq. 1) then 
-                file_name = trim(SimOutfld_name)//Env_sep//'Cells_adm.dat';
-            else
-                if (num_freq < 10) Then
-                    Allocate(character(1)::num_freq_str)
-                    Write(num_freq_str,'(i1)') num_freq
-                ElseIf (num_freq < 100) Then
-                    Allocate(character(2)::num_freq_str)
-                    Write(num_freq_str,'(i2)') num_freq
-                Else
-                    Allocate(character(3)::num_freq_str)
-                    Write(num_freq_str,'(i3)') num_freq
-                EndIf 
-                file_name = trim(SimOutfld_name)//Env_sep//'Cells_adm_f'//num_freq_str//'.dat';
-            endif
+                Allocate(character(3)::num_freq_str)
+                Write(num_freq_str,'(i3)') num_freq
+            EndIf 
+            file_name = trim(SimOutfld_name)//Env_sep//'Cells_adm_f'//num_freq_str//'.dat';
         endif
+    endif
     
-        ! cell%num_diel to be written in Cells.dat file
-        If (trim(dielcomp_option) == 'fromonlymfile') then 
-            Cells(1:Nbc)%n_diel = 1;
-        ElseIf ((trim(dielcomp_option) == 'fromdielcompositionfile') .OR. (trim(dielcomp_option) == 'random1')) then
-            Cells(1:Nbc)%n_diel = (/1:Nbc/); ! for the other option ('fromshapefile') is read from shape file !         
-        endif
+    ! cell%num_diel to be written in Cells.dat file
+    If (trim(dielcomp_option) == 'fromonlymfile') then 
+        Cells(1:Nbc)%n_diel = 1;
+    ElseIf ((trim(dielcomp_option) == 'fromdielcompositionfile') .OR. (trim(dielcomp_option) == 'random1')) then
+        Cells(1:Nbc)%n_diel = (/1:Nbc/); ! for the other option ('fromshapefile') is read from shape file !         
+    endif
+    if (rank == 0) then
         Open(14,File = trim(file_name))
         Do ii=1, Nbc
-            !Write(14,'(f12.6,a,f12.6,a,f12.6,a,f12.6,a,i4,a,i4,a,f7.4,a,ES10.3,a,f7.4,a,ES10.3)') Cells(ii)%Xc,';',Cells(ii)%Yc, &
-            !    ';',Cells(ii)%Zc,';',Cells(ii)%Sc,';',Cells(ii)%num_block,';',Cells(ii)%num_diel,';',&
-            !    real(Cells(ii)%m_cell),' + j*',imag(Cells(ii)%m_cell),';', real(Cells(ii)%Eps_cell),' + j*',imag(Cells(ii)%Eps_cell);
-        
             Write(14,'(f12.6,f12.6,f12.6,f12.6,i8,i6)') Cells(ii)%Xc,Cells(ii)%Yc, &
                 Cells(ii)%Zc,Cells(ii)%Sc,Cells(ii)%n_diel,Cells(ii)%n_block
         EndDo
         Close(14);
     endif
     
+    
+    
     if ((rank == 1) .AND. (trim(option) .eq. 'NEW')) then           
         If ((Type_sca .eq. 2)) Then    ! simply copy shape file 
             file_name=ShapeFilePath; 
-            if (rank ==0 ) then 
-                call system('cp '//trim(file_name)//' "'//trim(SimOutfld_name)//'/"');  
-            endif
+            call system('cp '//trim(file_name)//' "'//trim(SimOutfld_name)//'/"'); 
 
         else
             !! generate the file shape.dat for DDSCat simulations

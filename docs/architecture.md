@@ -7,6 +7,7 @@ MIDAS uses a **domain-decomposition method** for solving electromagnetic scatter
 - **MATLAB Tools**:
   - Input preparation (shape, material properties, simulation setup)
   - Output processing (scattered fields, matrices, efficiency factors)
+  - Orientation-averaged Mueller matrix from the S matrices of a run ([`tools/orientation_averaging/`](../tools/orientation_averaging/))
 
 ## Key Source Modules
 

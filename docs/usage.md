@@ -325,10 +325,14 @@ Smtable_<freq><unit>_kt<kkt>_<method>.dat
 ```
 Example: `Smtable_9.40GHz_kt0001_CBFM-E.dat`
 
-Each file contains one header line with the incident direction (theta, phi), then one row per scattering direction:
+Each file starts with two header lines: the incident direction and the number of grid receivers, then the column names.
 ```
+THETA = <theta_i>; PHI = <phi_i>; BETA = <beta>; NRX = <NRX>
 theta  phi  Re(Svv)  Im(Svv)  Re(Svh)  Im(Svh)  Re(Shv)  Im(Shv)  Re(Shh)  Im(Shh)
 ```
+These are followed by one row per scattering direction. Rows `1:NRX` are the receiver grid. The rows after `NRX` are extra receivers in the exact forward and backward directions of every incident direction not already on the grid. They are used by the orientation-averaging tools for the exact Θ = 0° and 180° values.
+
+In `Svh`, the first letter is the incident polarization and the second the received one.
 
 For multi-frequency runs, files are prefixed with `Sim<n>_` (e.g., `Sim2_Smtable_...`).
 
@@ -346,6 +350,14 @@ Each file has a header row, then one row per scattering direction with the V/H p
 theta  phi  Re(Evv)  Im(Evv)  Re(Evh)  Im(Evh)  Re(Ehv)  Im(Ehv)  Re(Ehh)  Im(Ehh)
 ```
 As with the S-matrix files, multi-frequency runs prefix the name with `Sim<n>_`.
+
+---
+
+## Post-processing: Orientation-Averaged Mueller Matrix
+
+The MATLAB tools in [`tools/orientation_averaging/`](../tools/orientation_averaging/) compute the orientation-averaged 4×4 Mueller (phase) matrix of a particle from a single MIDAS run. The output is given versus scattering angle Θ = 0–180°, in the Bohren & Huffman / ADDA convention.
+
+The run must have `FFA = 1` and `wr_Sij = 1`. Use `wr_Qij = 1` as well, since the validation checks read `Q_files/`. A uniform receiver set (`NumIntType_r = un`) is recommended. To use the tools, set the run folder in `run_midas_orientavg.m` and run the script. See the [tool README](../tools/orientation_averaging/README.md) for the options, outputs and validation checks.
 
 ---
 

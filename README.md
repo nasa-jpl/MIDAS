@@ -10,6 +10,8 @@ Several companion tools written in **MATLAB** are also provided to:
   (geometry, dielectric composition, simulation data files, etc.)
 - Read and visualize outputs  
   (scattered fields, scattering matrices, efficiency factors, etc.)
+- Compute the orientation-averaged Mueller matrix of a particle from its scattering matrices  
+  ([`tools/orientation_averaging/`](./tools/orientation_averaging/))
 
 ---
 
@@ -21,7 +23,7 @@ midas/
 ├── docs/         # Markdown-based project documentation
 ├── userguides/   # End-user materials and presentations
 ├── examples/     # Example scattering calculations
-├── tools/        # Utility scripts, make/job files, analysis tools
+├── tools/        # Make/job files, MATLAB analysis and orientation-averaging tools (see tools/README.md)
 ├── README.md
 └── LICENSE.txt
 ```
@@ -44,6 +46,8 @@ Use the links below to navigate the documentation:
 **Ines Fenni**, Jet Propulsion Laboratory, California Institute of Technology, ines.fenni@jpl.nasa.gov
 
 **Hélène Roussel**, Sorbonne Université, helene.roussel@sorbonne-universite.fr
+
+**Kwo-Sen Kuo**, University of Maryland, kkuo@umd.edu
 
 ---
 
