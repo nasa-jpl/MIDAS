@@ -1,7 +1,7 @@
 %RUN_MIDAS_ORIENTAVG  Driver: MIDAS run -> orientation-averaged Mueller matrix
 %                     on ADDA's theta = 0:1:180 axis, with validation and plots.
 %
-%   Edit SIM_DIR / METHOD below and run.  Everything else is automatic.
+%   Edit SIM_DIR / METHOD / FREQS below and run.  Everything else is automatic.
 %
 %   Pipeline
 %     1. read every S_files\Smtable_*.dat (incident direction from its header)
@@ -30,16 +30,24 @@
 %     MIDAS_orientavg_<TAG>.mat           the full result struct
 %     figures\MIDAS_orientation_average_<TAG>.png
 %   TAG = '' builds it from IncScattDirs.dat, e.g. '974LB_6697UN'.
+%
+%   Multi-frequency runs: the frequencies of the run are read from
+%   qtable_<METHOD>.dat (one row per frequency).  FREQS selects the ones to
+%   process (in GHz, [] = all).  For each one only its Sim<n>_ files are
+%   read, and the frequency is appended to TAG in every output name,
+%   e.g. MIDAS_orientavg_mueller_974LB_6697UN_165.00GHz.txt
 
 clear;  close all;
 
 % ---------------------------------------------------------------- settings
 % SIM_DIR : your MIDAS simulation (output) folder, i.e. the folder that
-%           contains S_files\, Q_files\ and IncScattDirs.dat.
+%           contains S_files\, Q_files\, qtable_<METHOD>.dat and IncScattDirs.dat.
 %           Absolute path, e.g. 'C:\MIDAS_runs\<Outfld_name>\<sim_folder>'
 %           or '/home/user/MIDAS_runs/<Outfld_name>/<sim_folder>'
 SIM_DIR = 'path/to/your/MIDAS/simulation/folder';
 METHOD  = 'CBFM-E';
+FREQS   = [];                       % frequencies to process, in GHz: 165 or [89 165]
+                                    % [] -> all the frequencies in qtable_<METHOD>.dat
 DTHETA  = 1;                        % degrees
 TAG     = '';                       % '' -> built from IncScattDirs.dat
 INC_WEIGHTS = 'auto';               % auto | lebedev | equal | product | voronoi
@@ -47,10 +55,28 @@ DO_CHECKS = true;                   % resolution sweep + half-sample test
 OUTDIR  = SIM_DIR;
 if isempty(OUTDIR), OUTDIR = pwd; end
 
-% ------------------------------------------------------------------ run it
-fprintf('MIDAS orientation-averaged Mueller matrix\n  %s\n', SIM_DIR);
-R = midas_mueller_orientavg(SIM_DIR, 'Method', METHOD, 'dTheta', DTHETA, ...
-                            'IncWeights', INC_WEIGHTS);
+% ----------------------------------------------------- frequency selection
+% qtable_<METHOD>.dat lists the frequencies of the run, one row each, in the
+% order of MIDAS's Sim<n>_ file prefix.
+[f_run_Hz, qt_rows] = local_read_qtable(fullfile(SIM_DIR, ['qtable_' METHOD '.dat']));
+Nfreq = numel(f_run_Hz);
+if isempty(FREQS)
+    isel = 1:Nfreq;
+else
+    isel = zeros(1, numel(FREQS));
+    for k = 1:numel(FREQS)
+        [d, isel(k)] = min(abs(f_run_Hz - FREQS(k)*1e9));
+        if d > 1e-4*FREQS(k)*1e9
+            error('run_midas_orientavg:freq', ...
+                  '%g GHz is not a frequency of this run. Available (GHz): %s', ...
+                  FREQS(k), mat2str(f_run_Hz.'/1e9));
+        end
+    end
+end
+% MIDAS prefixes the files with Sim<n>_ when the run has more than 1 frequency
+multi = (Nfreq > 1) || ~isempty(dir(fullfile(SIM_DIR, 'S_files', ...
+                                    ['Sim1_Smtable_*_' METHOD '.dat'])));
+
 Dirs = read_incscattdirs(SIM_DIR);
 if isempty(TAG)
     TAG = sprintf('%d%s', Dirs.inc.N, upper(Dirs.inc.type));
@@ -58,6 +84,21 @@ if isempty(TAG)
         TAG = sprintf('%s_%d%s', TAG, Dirs.sca.N, upper(Dirs.sca.type));
     end
 end
+
+% ===================================================== loop over the selected frequencies
+% (loop body not indented, to keep it identical to the single-frequency code)
+for ik = 1:numel(isel)
+kf = isel(ik);
+if multi, pfx = sprintf('Sim%d_', kf); else, pfx = ''; end
+S_PATTERN = [pfx 'Smtable_*_'  METHOD '.dat'];
+Q_PATTERN = [pfx 'Qidtable_*_' METHOD '.dat'];
+fstr = sprintf('%.2fGHz', f_run_Hz(kf)/1e9);
+TAGf = [TAG '_' fstr];
+
+fprintf(['\n############ MIDAS orientation-averaged Mueller matrix, %s ' ...
+         '(%d of %d)\n  %s\n'], fstr, ik, numel(isel), SIM_DIR);
+R = midas_mueller_orientavg(SIM_DIR, 'Method', METHOD, 'dTheta', DTHETA, ...
+                            'IncWeights', INC_WEIGHTS, 'Pattern', S_PATTERN);
 fprintf('  incident set : %d directions, Dist Type = %s -> %s weights\n', ...
         R.winfo.Ninc, R.winfo.label, R.winfo.method);
 
@@ -70,7 +111,7 @@ fprintf('\n=== validation ==================================================\n')
 % The sharpest single test: it checks that the right weight sits on the right
 % incident direction.  Mis-ordered weights show up here as percent errors.
 % Qidtable angles have only 2 decimals, hence the 0.01 deg matching tolerance.
-qf = dir(fullfile(SIM_DIR, 'Q_files', 'Qidtable_*.dat'));
+qf = dir(fullfile(SIM_DIR, 'Q_files', Q_PATTERN));
 Q  = [];
 if ~isempty(qf)
     Q = readmatrix(fullfile(qf(1).folder, qf(1).name), ...
@@ -89,11 +130,7 @@ if ~isempty(qf)
             sum(wq.*Q(:,3)), sum(wq.*Q(:,4)), sum(wq.*Q(:,5)), sum(wq.*Q(:,6)));
     fprintf('    <g> %11.4E   <g> weighted by Q_sca %11.4E\n', ...
             sum(wq.*Q(:,7)), sum(wq.*Q(:,7).*Q(:,5))/sum(wq.*Q(:,5)));
-    qt = fullfile(SIM_DIR, ['qtable_' METHOD '.dat']);
-    if exist(qt, 'file')
-        fid = fopen(qt,'r');  t = textscan(fid,'%s','Delimiter','\n');  fclose(fid);
-        fprintf('    qtable  : %s\n', strtrim(t{1}{end}));
-    end
+    fprintf('    qtable  : %s\n', qt_rows{kf});
 end
 
 % (2) ---- integral(S11 dOmega) / Q_sca must be CONSTANT across incidences.
@@ -177,7 +214,7 @@ if DO_CHECKS
         if dth == DTHETA, Rx = R; else
             Rx = midas_mueller_orientavg(SIM_DIR,'Method',METHOD, ...
                                          'dTheta',dth,'Verbose',false, ...
-                                         'IncWeights',INC_WEIGHTS);
+                                         'IncWeights',INC_WEIGHTS,'Pattern',S_PATTERN);
         end
         fprintf('    %5g    %3d/%-3d   %.6f   %9.3f  %9.4f\n', dth, ...
                 sum(Rx.reliable), numel(Rx.reliable), Rx.g, Rx.p11(1), Rx.p11(end));
@@ -189,9 +226,11 @@ if DO_CHECKS
     % with no reference to ADDA.
     nf = numel(R.wi);
     Ra = midas_mueller_orientavg(SIM_DIR,'Method',METHOD,'dTheta',DTHETA, ...
-                                 'Subset',1:2:nf,'Verbose',false,'IncWeights',INC_WEIGHTS);
+                                 'Subset',1:2:nf,'Verbose',false,'IncWeights',INC_WEIGHTS, ...
+                                 'Pattern',S_PATTERN);
     Rb = midas_mueller_orientavg(SIM_DIR,'Method',METHOD,'dTheta',DTHETA, ...
-                                 'Subset',2:2:nf,'Verbose',false,'IncWeights',INC_WEIGHTS);
+                                 'Subset',2:2:nf,'Verbose',false,'IncWeights',INC_WEIGHTS, ...
+                                 'Pattern',S_PATTERN);
     h  = Ra.reliable & Rb.reliable;
     fprintf(['\n(7) half-sample convergence (odd vs even incidences)\n' ...
              '    max |p11 difference| over reliable bins : %.3f %%\n' ...
@@ -202,10 +241,11 @@ end
 % =========================================================================
 %                                OUTPUT
 % =========================================================================
-txt = fullfile(OUTDIR, sprintf('MIDAS_orientavg_mueller_%s.txt', TAG));
+txt = fullfile(OUTDIR, sprintf('MIDAS_orientavg_mueller_%s.txt', TAGf));
 fid = fopen(txt, 'w');
 fprintf(fid, '# MIDAS orientation-averaged Mueller matrix, ADDA scattering-angle convention\n');
 fprintf(fid, '# source   : %s\n', SIM_DIR);
+fprintf(fid, '# frequency: %s  (qtable row %d of %d)\n', fstr, kf, Nfreq);
 fprintf(fid, ['# %d incident directions (Dist Type = %s, %s weights) x %d receivers ' ...
               '(%s), dTheta = %g deg\n'], ...
         numel(R.wi), R.winfo.label, R.winfo.method, R.nRx, R.rxkind, R.dTheta);
@@ -240,8 +280,9 @@ fprintf(fid, ['%7.2f' repmat(' %15.8E',1,16) repmat(' %12.6f',1,6) ' %15.8E %8.1
 fclose(fid);
 fprintf('\nwrote %s\n', txt);
 
-mat = fullfile(OUTDIR, sprintf('MIDAS_orientavg_%s.mat', TAG));
-save(mat, 'R', 'SIM_DIR', 'METHOD', 'DTHETA');
+mat = fullfile(OUTDIR, sprintf('MIDAS_orientavg_%s.mat', TAGf));
+f_Hz = f_run_Hz(kf);
+save(mat, 'R', 'SIM_DIR', 'METHOD', 'DTHETA', 'f_Hz');
 fprintf('wrote %s\n', mat);
 
 % =========================================================================
@@ -250,7 +291,7 @@ fprintf('wrote %s\n', mat);
 T = R.Theta;  bad = ~R.reliable;
 mk = @(y) local_mask(y, bad);          % blank the unreliable bins
 
-figure('Name', ['MIDAS orientation average - ' TAG], ...
+figure('Name', ['MIDAS orientation average - ' TAGf], ...
        'Position', [80 60 1150 740], 'Color', 'w');
 
 subplot(2,3,1);
@@ -299,13 +340,31 @@ title('sampling  &  symmetry check');
 
 try
     suptitle(sprintf('MIDAS orientation average  -  %s  (%d incidences, %d receivers)', ...
-                     strrep(TAG,'_','\_'), numel(R.wi), R.nRx));
+                     strrep(TAGf,'_','\_'), numel(R.wi), R.nRx));
 catch
 end
 figdir = fullfile(OUTDIR, 'figures');
 if ~exist(figdir, 'dir'), mkdir(figdir); end
-saveas(gcf, fullfile(figdir, sprintf('MIDAS_orientation_average_%s.png', TAG)), 'png');
+saveas(gcf, fullfile(figdir, sprintf('MIDAS_orientation_average_%s.png', TAGf)), 'png');
+
+end   % ------------------------------------- loop over the selected frequencies
 % -------------------------------------------------------------------------
 function y = local_mask(y, bad)
     y(bad) = NaN;
+end
+
+function [fHz, rows] = local_read_qtable(fname)
+% Frequencies (Hz) and raw data rows of a MIDAS qtable_<METHOD>.dat file.
+    if ~exist(fname, 'file')
+        error('run_midas_orientavg:qtable', ...
+              '%s not found: it gives the frequencies of the run.', fname);
+    end
+    L  = strtrim(splitlines(fileread(fname)));
+    i0 = find(startsWith(L, 'freq'), 1);
+    if isempty(i0)
+        error('run_midas_orientavg:qtable', 'No ''freq'' header line in %s.', fname);
+    end
+    rows = L(i0+1:end);
+    rows = rows(~cellfun(@isempty, rows));
+    fHz  = cellfun(@(s) sscanf(s, '%f', 1), rows);
 end

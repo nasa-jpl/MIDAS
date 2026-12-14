@@ -33,25 +33,30 @@ The run folder must also contain `IncScattDirs.dat`, which MIDAS always writes.
    ```matlab
    SIM_DIR     = 'path/to/MIDAS/run/folder';  % folder that contains S_files/ and IncScattDirs.dat
    METHOD      = 'CBFM-E';                    % method tag in the file names: CBFM-E | MoM | RGE
+   FREQS       = [];                          % frequencies to process, in GHz: 165 or [89 165]; [] -> all
    DTHETA      = 1;                           % bin width in degrees
    TAG         = '';                          % '' -> built from IncScattDirs.dat, e.g. 974LB_6697UN
    INC_WEIGHTS = 'auto';                      % auto | lebedev | equal | product | voronoi
    DO_CHECKS   = true;                        % resolution sweep + half-sample test
    ```
 
-3. Run the script. The results are written to `SIM_DIR`:
+3. Run the script. For each selected frequency, the results are written to `SIM_DIR`. `<TAGf>` is `TAG` followed by the frequency, e.g. `974LB_6697UN_165.00GHz`:
 
    | File | Contents |
    |---|---|
-   | `MIDAS_orientavg_mueller_<TAG>.txt` | ADDA-style table: Θ, the 16 Mueller elements (row order), the ratios P12/P11, P22/P11, P33/P11, P34/P11, P43/P11 and P44/P11, the normalised phase function p11, `neff` and a `reliable` flag |
-   | `MIDAS_orientavg_<TAG>.mat` | The full result struct `R` (all fields are described in `midas_mueller_orientavg.m`) |
-   | `figures/MIDAS_orientation_average_<TAG>.png` | Phase function, polarization ratios, and sampling/symmetry diagnostics |
+   | `MIDAS_orientavg_mueller_<TAGf>.txt` | ADDA-style table: Θ, the 16 Mueller elements (row order), the ratios P12/P11, P22/P11, P33/P11, P34/P11, P43/P11 and P44/P11, the normalised phase function p11, `neff` and a `reliable` flag |
+   | `MIDAS_orientavg_<TAGf>.mat` | The full result struct `R` (all fields are described in `midas_mueller_orientavg.m`) and the frequency `f_Hz` |
+   | `figures/MIDAS_orientation_average_<TAGf>.png` | Phase function, polarization ratios, and sampling/symmetry diagnostics |
+
+**Multi-frequency runs.** The list of frequencies is read from `qtable_<METHOD>.dat`, which has one row per frequency, so this file must be in `SIM_DIR`. For each frequency selected in `FREQS`, only the matching `Sim<n>_Smtable_*` and `Sim<n>_Qidtable_*` files are read. If a requested frequency is not in the run, the script stops and lists the available ones. A single-frequency run works the same way, without the `Sim<n>_` prefix.
 
 The functions can also be called directly:
 
 ```matlab
 R = midas_mueller_orientavg(SIM_DIR, 'Method', 'CBFM-E', 'dTheta', 1);
 semilogy(R.Theta, R.p11)
+% multi-frequency run: select one frequency's files, e.g. the 9th frequency
+R9 = midas_mueller_orientavg(SIM_DIR, 'Pattern', 'Sim9_Smtable_*_CBFM-E.dat');
 ```
 
 ---

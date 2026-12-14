@@ -92,10 +92,16 @@ Unit mapping: `MHz ↔ m`, `GHz ↔ mm`, `THz ↔ um`.
 <header line 1>
 <header line 2>
 <header line 3>
-<lambda>  <m_real>  <m_imag>
+<lambda_um>  <m_real>  <m_imag>
 ...
 ```
-One row per simulation frequency, or a single row applied to all frequencies.
+The first column is the wavelength in **µm**, whatever the frequency unit of the simulation. Extra columns after `m_imag` (e.g. `eps1 eps2`) are ignored.
+
+- **Any number of rows.** For each simulation frequency, MIDAS takes the row with the closest frequency, using the wavelength column. The file can have more rows than the run's frequencies (e.g. a full dispersion table), fewer rows, or the same number, in any order.
+- **Single row.** A file with one data row is used for all the frequencies. Its wavelength is not used.
+- **Warning.** If the closest row is more than 5 % away in frequency from a simulation frequency, MIDAS prints a warning and continues. Check the wavelength column of that file: it must hold the real wavelengths, not placeholder values.
+
+This applies to the m-file options (`fromonlymfile`, `fromshapefile`, `random1`, `random2`).
 
 **`dielectric_table.txt` format:**
 - First line: header containing `eps` (permittivity) or `m` (refractive index) label.

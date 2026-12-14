@@ -112,7 +112,7 @@
             Integer, Dimension(7), INTENT(OUT), OPTIONAL:: Ncells_SphDomains
         END SUBROUTINE Discretization
 
-        SUBROUTINE get_diel_values_lambdas(m_file_name,m_lambdas)
+        SUBROUTINE get_diel_values_lambdas(m_file_name,Wavesle,m_lambdas)
             USE Initialization
             USE common_variables
             USE iso_fortran_env
@@ -122,6 +122,7 @@
 
             ! IN/OUT
             character(250), dimension(Ndiel), INTENT(IN) :: m_file_name
+            Real(kind=8), Dimension(Nfreq), INTENT(IN) :: Wavesle
             COMPLEX(kind=8), Dimension(:,:), allocatable, INTENT(OUT) :: m_lambdas
             END SUBROUTINE get_diel_values_lambdas
 
@@ -451,7 +452,7 @@
         !! just to initialize SimScatterer%lambda. This code line is usefull if there is generation/discretization of sphere/cylinder/chebychev part ..., It
         !! is useless if the geometry is read from a shape file !
         !! Usefull for the sphere, cylinder or chebychev/GRD particle to be able to accurately discretize according to the higher frequency/refractive index, and this f
-        call get_diel_values_lambdas(m_file_name,m_lambdas);
+        call get_diel_values_lambdas(m_file_name,Wavesle,m_lambdas);
 
         ! to discretize for a multi-frequency simulation (applicable for type_part .ne. 2), for the moment we take into account the shortest lambda
         ! even if now the discretization is needed based on the geometrical modeling of the scatterer (from Kuo)
