@@ -60,18 +60,19 @@ SUBROUTINE DielComposition(m_lambdas,Cells)
     EndIf     
 END SUBROUTINE DielComposition
     
-SUBROUTINE get_diel_values_lambdas(m_file_name,m_lambdas)
-    
+SUBROUTINE get_diel_values_lambdas(m_file_name,Wavesle,m_lambdas)
+
     USE Initialization
     USE common_variables
     USE iso_fortran_env
     USE strings
     USE DiverseUtil
-    
+
     Implicit NONE
-    
-    ! IN/OUT 
+
+    ! IN/OUT
     character(250), dimension(Ndiel), INTENT(IN) :: m_file_name
+    Real(kind=8), Dimension(Nfreq), INTENT(IN) :: Wavesle   ! simulation wavelengths, in m/mm/um (see lamb_mag)
     COMPLEX(kind=8), Dimension(:,:), allocatable, INTENT(OUT) :: m_lambdas
     
     ! out : m_lambdas - Ndiel x Nfreq  ==> Ndiel is the number of mfiles for 'fromshapefile' OR 'fromonlymfile' OR 'random2'
@@ -80,10 +81,11 @@ SUBROUTINE get_diel_values_lambdas(m_file_name,m_lambdas)
                                                                   ! we will read all the available m values and compare later with Nbc.  
         
     ! local 
-    Integer :: ii,jj,nn,dd,nvals, nitems,n,nargs,Nfreq_dielfile, n_columns
-    Real(kind=8) :: lmbd, mrp, mip,eps_r, eps_i, abs_eps
+    Integer :: ii,jj,nn,dd,nvals,ios,kk, nitems,n,nargs,Nfreq_dielfile, n_columns
+    Real(kind=8) :: lmbd, mrp, mip,eps_r, eps_i, abs_eps, f_sim
     character(250) :: fname;
-    Complex, Dimension(:), allocatable :: ms_mfile
+    Complex(kind=8), Dimension(:), allocatable :: ms_mfile
+    Real(kind=8), Dimension(:), allocatable :: lam_mfile
     Real(kind=8), Dimension(:), allocatable :: lamb_ii
     Character(200) cc,frmt
     character(100),dimension(3) :: args1
@@ -189,41 +191,66 @@ SUBROUTINE get_diel_values_lambdas(m_file_name,m_lambdas)
         !! Ndiel = 2 if (trim(dielcomp_option) == 'random1') : we read m min and max values from m files, they can or not depend on frequency 
         !! Ndiel = 1 if (trim(dielcomp_option) == 'fromonlymfile') : ! we read m per frequency from the only available m file
         Allocate(m_lambdas(Ndiel,Nfreq));
-        Allocate(ms_mfile(Nfreq));
-        ! we read m values from m files, they can or not depend on frequency
+        ! we read m values from m files, they can or not depend on frequency.
+        ! An m file can have any number of rows (Wavelength(um) Re(n) Im(n) ...): for each simulation frequency
+        ! we take the row with the closest frequency (from its wavelength column, in um). A file with a single row
+        ! is used for all the frequencies (its wavelength is then not used).
         Do dd=1,Ndiel
-            ms_mfile = 0;
-            nvals = 0;
-            ! fill out m_Wavesle(ii,:)
             fname = m_file_name(dd);
-            Open(11,File = trim(fname)) 
-                
-            Do ii=1,3; read (11,*); enddo !3 first info lines in an m file  
-            Do
-                read (11,*, end=10),lmbd,mrp,mip
-                nvals = nvals + 1;
-                if (nvals .gt. Nfreq) then
-                    if (rank .eq. 0) then
-                        Write(*,'(a,a)') 'Error: m-file has more entries than Nfreq in ',fname
-                    endif
-                    stop 1
-                endif
-                ms_mfile(nvals) = mrp+J*mip
-            Enddo
-10          close(11);
-            if (nvals .eq. Nfreq) then
-                m_lambdas(dd,1:Nfreq) = ms_mfile(1:Nfreq);
-            elseif (nvals .eq. 1) then 
-                m_lambdas(dd,1:Nfreq) = ms_mfile(1);
-            else
-                if (rank .eq. 0) then
-                    Write(*,'(a,a)') 'Error while reading m values from ',fname
-                endif
+            Open(11,File = trim(fname), status='old', action='read', iostat=ios)
+            if (ios .ne. 0) then
+                if (rank .eq. 0) Write(*,'(a,a)') 'Error: cannot open m-file ',trim(fname)
                 stop 1
             endif
+
+            ! 1st pass: count the data rows
+            Do ii=1,3; read (11,*); enddo !3 first info lines in an m file
+            nvals = 0;
+            Do
+                read (11,*,iostat=ios) lmbd,mrp,mip
+                if (ios .lt. 0) exit   ! end of file
+                if (ios .gt. 0) then
+                    if (rank .eq. 0) Write(*,'(a,i0,a,a)') 'Error: cannot read data row ',nvals+1,' of m-file ',trim(fname)
+                    stop 1
+                endif
+                nvals = nvals + 1;
+            Enddo
+            if (nvals .eq. 0) then
+                if (rank .eq. 0) Write(*,'(a,a)') 'Error: no data row in m-file ',trim(fname)
+                stop 1
+            endif
+
+            ! 2nd pass: store the wavelengths (um) and the m values
+            Allocate(lam_mfile(nvals), ms_mfile(nvals))
+            rewind(11)
+            Do ii=1,3; read (11,*); enddo
+            Do ii=1,nvals
+                read (11,*) lam_mfile(ii),mrp,mip
+                ms_mfile(ii) = mrp+J*mip
+            Enddo
+            close(11);
+            if ((nvals .gt. 1) .and. any(lam_mfile .le. 0.d0)) then
+                if (rank .eq. 0) Write(*,'(a,a)') 'Error: wavelengths (um) must be > 0 in m-file ',trim(fname)
+                stop 1
+            endif
+
+            ! for each simulation frequency, take the m-file row with the closest frequency
+            Do nn=1,Nfreq
+                if (nvals .eq. 1) then
+                    kk = 1
+                else
+                    f_sim = 1.d0/(Wavesle(nn)/10.d0**lamb_mag)          ! frequency/C0, in 1/m
+                    kk = minloc(abs(1.d6/lam_mfile - f_sim), 1)         ! lam_mfile in um -> 1.d6/lam_mfile in 1/m
+                    if ((rank .eq. 0) .and. (abs(1.d6/lam_mfile(kk) - f_sim) .gt. 0.05d0*f_sim)) then
+                        Write(*,'(a,a,a,es12.5,a,es12.5,a)') 'WARNING: ',trim(fname),': closest m-file wavelength ', &
+                            lam_mfile(kk),' um is > 5% (in frequency) from the simulation wavelength ',1.d6/f_sim,' um'
+                    endif
+                endif
+                m_lambdas(dd,nn) = ms_mfile(kk)
+            EndDo
+            Deallocate(lam_mfile, ms_mfile)
         endDo
-        deallocate(ms_mfile);               
-    endif       
+    endif
 ENDSUBROUTINE get_diel_values_lambdas
     
 integer function nitems(line)

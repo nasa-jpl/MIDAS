@@ -12,3 +12,4 @@ Use the links below to navigate the documentation:
 - [Usage](usage.md) — How to run simulations and process outputs
 - [FAQ](faq.md) — Frequently asked questions
 - [References](references.md) — External resources and related literature
+- [Tools](../tools/README.md) — Makefiles, job files and MATLAB post-processing tools (including the orientation-averaged Mueller matrix)
