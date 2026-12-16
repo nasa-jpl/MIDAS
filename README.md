@@ -25,7 +25,7 @@ midas/
 ├── examples/     # Example scattering calculations
 ├── tools/        # Make/job files, MATLAB analysis and orientation-averaging tools (see tools/README.md)
 ├── README.md
-└── LICENSE.txt
+└── LICENSE
 ```
 
 ---
@@ -53,7 +53,7 @@ Use the links below to navigate the documentation:
 
 ## License Information
 
-See the `LICENSE.txt` file for terms and conditions of use, including the disclaimer of warranties.
+See the [`LICENSE`](./LICENSE) file for terms and conditions of use, including the disclaimer of warranties.
 
 ### Disclaimer
 

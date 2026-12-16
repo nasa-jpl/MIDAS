@@ -142,8 +142,8 @@ SUBROUTINE get_diel_values_lambdas(m_file_name,Wavesle,m_lambdas)
         Allocate(m_lambdas(Ndiel,Nfreq))
         fname = m_file_name(1);
         Open(11,File = trim(fname)) 
-        read(11,*),line
-        if (SCAN(line, "eps") .gt. 0) then 
+        read(11,'(a)') line   ! whole header line
+        if ((INDEX(line, 'eps') .gt. 0) .or. (INDEX(line, 'EPS') .gt. 0)) then   ! the word eps, not any of the letters e/p/s
             type_diel = 'e'
         else
             type_diel = 'm'

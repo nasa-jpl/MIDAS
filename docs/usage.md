@@ -27,28 +27,34 @@ Output is written to a subfolder whose name is derived from the scatterer identi
 
 This is the primary input file read by `Get_InputData`. The sections below follow the exact reading order of the code.
 
+The file is read line by line, in a fixed order. Section titles (`** ... **`), blank lines and the label line before each value (e.g. `FarFieldApp =`) are skipped, but they must be there. The easiest way to write a new file is to start from one of the [`examples/`](../examples/) and change the values.
+
 #### EM Wave Parameters
 
-Specify either **frequency** or **wavelength** by starting this section with `NFreq` or `NWave`.
+Specify either **frequency** or **wavelength**: a label line starting with `NFreq` selects frequencies; any other label (e.g. `NWavel`) selects wavelengths.
 
 **Frequency mode (`NFreq`):**
 ```
-NFreq
+NFreq  =
 <number of frequencies>
 minmax  (or: list)
-frequency unit = GHz   (options: MHz | GHz | THz)
-<freq_min>,<freq_max>  (if minmax) — or one value per line (if list)
+Freqs (GHz) =                ! unit read at columns 8-10: MHz | GHz | THz
+<freq_min> <freq_max>        (if minmax)
+<f1> <f2> ... <fN>           (if list: all the values on one line)
 ```
 
-**Wavelength mode (`NWave`):**
+**Wavelength mode (e.g. `NWavel`):**
 ```
-NWave
+NWavel =
 <number of wavelengths>
 minmax  (or: list)
-wavelength unit = mm   (options: m | mm | um)
+Wavel (mm) =                 ! unit read at columns 8-9: m | mm | um
 <wave_min>
-<wave_max>   (if minmax) — or one value per line (if list)
+<wave_max>                   (if minmax: two lines)
+<w1> <w2> ... <wN>           (if list: all the values on one line)
 ```
+
+Values can have any width (`13.6`, `013.600`, `1.4e3`). On one line, they can be separated by blanks, `,`, `;` or tabs, and `fmin-fmax` also works. If a value line in the frequency mode, or a list line in the wavelength mode, cannot be read or has fewer values than announced, MIDAS stops with an error that shows the line.
 
 Unit mapping: `MHz ↔ m`, `GHz ↔ mm`, `THz ↔ um`.
 
@@ -60,7 +66,7 @@ Unit mapping: `MHz ↔ m`, `GHz ↔ mm`, `THz ↔ um`.
 <shape_list>      ! 0 = single shape; 1 = batch from SimShapes.dat; 2 = batch with suffix
 <Outfld_name>     ! name of the root output folder
 
-<type_s> <info_s> [cells]
+<type_s><info_s> [cells]   ! no space between type_s and info_s, e.g. 2p-0004, or 1 for a sphere
 ! type_s values:
 !   1 = sphere 
 !   2 = complex shape read from shape.dat
@@ -101,7 +107,9 @@ The first column is the wavelength in **µm**, whatever the frequency unit of th
 - **Single row.** A file with one data row is used for all the frequencies. Its wavelength is not used.
 - **Warning.** If the closest row is more than 5 % away in frequency from a simulation frequency, MIDAS prints a warning and continues. Check the wavelength column of that file: it must hold the real wavelengths, not placeholder values.
 
-This applies to the m-file options (`fromonlymfile`, `fromshapefile`, `random1`, `random2`).
+This applies to the m-file options `fromonlymfile` and `fromshapefile`.
+
+> **Note:** the options `random1` and `random2` are read from the input file but are still under development: the run stops with a message when it reaches them.
 
 **`dielectric_table.txt` format:**
 - First line: header containing `eps` (permittivity) or `m` (refractive index) label.
@@ -115,14 +123,15 @@ Ndiel = <Ndiel> ; Nfreq = <Nfreq_dielfile>
 <header>
 <cell_id>  mr1 mi1  mr2 mi2  ...   (one row per cell)
 ```
+The data rows are read with a **fixed format**: the cell id in 8 characters (`i8`), then each value in 9 characters with 4 decimals (`f9.4`). The columns are used **in order**: pair *n* goes to the run's *n*-th frequency, and extra pairs are ignored (no frequency matching). With `Nfreq_dielfile = 1`, the single pair is used for all the frequencies; any other `Nfreq_dielfile` smaller than `Nfreq` stops the run. The file must have at least as many rows as there are cells.
 
 ---
 
 #### Discretization
 
 ```
-S
-<Sc>    ! cell size (genrellay noted d) in um (THz/GHz) or m (MHz)
+Sc (um/m) =   ! label: must start with S
+<Sc>          ! cell size (generally noted d) in um (THz/GHz) or m (MHz)
 ```
 
 This cell size is used only when `type_s` ≠ 2. When `type_s = 2`, the cell size `d` (`Sc`) is instead derived from the effective radius `ap` by matching the total volume of the `N` discretization cells to that of the volume-equivalent sphere:
@@ -363,7 +372,7 @@ As with the S-matrix files, multi-frequency runs prefix the name with `Sim<n>_`.
 
 The MATLAB tools in [`tools/orientation_averaging/`](../tools/orientation_averaging/) compute the orientation-averaged 4×4 Mueller (phase) matrix of a particle from a single MIDAS run. The output is given versus scattering angle Θ = 0–180°, in the Bohren & Huffman / ADDA convention.
 
-The run must have `FFA = 1` and `wr_Sij = 1`. Use `wr_Qij = 1` as well, since the validation checks read `Q_files/`. A uniform receiver set (`NumIntType_r = un`) is recommended. To use the tools, set the run folder in `run_midas_orientavg.m` and run the script. See the [tool README](../tools/orientation_averaging/README.md) for the options, outputs and validation checks.
+The run must have `FFA = 1` and `wr_Sij = 1`. Use `wr_Qij = 1` as well, since the validation checks read `Q_files/`. A uniform receiver set (`NumIntType_r = un`) is recommended. To use the tools, set the run folder in `run_midas_orientavg.m` and run the script. For a multi-frequency run, choose the frequencies to process with `FREQS` (in GHz; `[]` processes all of them). See the [tool README](../tools/orientation_averaging/README.md) for the options, outputs and validation checks.
 
 ---
 
@@ -389,5 +398,6 @@ DielComposition(m_lambdas, Cells)
 - `fromonlymfile`: all cells share the same `m` value at each frequency.
 - `fromshapefile` / `fromdielcompositionfile`: each cell has an index `n_diel` pointing to a row in `m_lambdas`.
 - `fromdieltable`: `m_lambdas` is populated from a structured table file; supports both `m` and `eps` input formats.
+- `random1` / `random2`: still under development; the run stops with a message.
 
 The subroutine is called inside the frequency loop, so frequency-dependent dielectric values are correctly applied at each frequency step.
