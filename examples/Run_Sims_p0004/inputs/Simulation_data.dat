@@ -71,10 +71,12 @@ R (m) (used if FFA=0) =
 500 
 
 ** Optional Saved Solution Elts ****************************************************************************************                                                                                                                 
+verbose = 
+1
 save_Zc&Ctot =
 0
 save_Eint = 
 0
-10E4  
+100000  
 save_Einc = 
 0                                                                                                                           

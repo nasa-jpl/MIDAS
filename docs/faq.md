@@ -5,7 +5,7 @@
 A: Yes. The FORTRAN solver reads plain text input files and writes plain text output files independently of MATLAB. The MATLAB tools are optional and only needed for input preparation and output visualization. They can be replaced with equivalent Python scripts. 
 
 **Q2: How many MPI processes should I use?**  
-A: When using `CBFM-E`, the number of MPI processes must not exceed the number of CBFM blocks (`Nblocks`). If it does, MIDAS will print an error and exit. Start with a number larger to `Nblocks`. For `MoM`, there is no such constraint.
+A: When using `CBFM-E`, the number of MPI processes must not exceed the number of CBFM blocks (`Nblocks`). If it does, MIDAS will print an error and exit. Use at most `Nblocks` processes (the run output prints `Total number of blocks = Nblocks`). For `MoM`, there is no such constraint.
 
 **Q3: Is the code compatible with Windows?**  
 A: Yes. MIDAS detects the operating system at runtime and uses the correct path separator (`\` on Windows, `/` on Linux). However, the code is primarily developed and tested on Linux HPC systems. Windows use is supported but less tested.
